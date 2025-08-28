@@ -9,6 +9,12 @@
     <button @click="testComplexScenario">测试完整调用链（事件A→事件B→服务A→服务B）</button>
     <button @click="testConcurrentComponents">模拟多组件并发运行同一逻辑链</button>
     <button @click="testAsyncContext">测试异步上下文</button>
+    <button @click="testRealScenario" style="background: #28a745; margin-top: 20px;">🎯 测试真实场景（页面编辑器）</button>
+    <button @click="testComplexScenarioReal" style="background: #17a2b8;">🔄 测试复杂嵌套调用</button>
+    <button @click="testPerformanceScenario" style="background: #ffc107; color: #000;">⚡ 性能测试（并发调用）</button>
+    <button @click="testCrossIframeChain" style="background: #6f42c1; margin-top: 20px;">🖼️ 测试跨iframe调用链</button>
+    <button @click="testSimpleCrossIframe" style="background: #e83e8c;">📡 测试简单跨iframe通信</button>
+    <button @click="cleanupIframe" style="background: #6c757d;">🗑️ 清理测试iframe</button>
     <div v-if="results">
       <h3>执行结果：</h3>
       <div v-for="(result, index) in results" :key="index" class="result-item">
@@ -31,6 +37,8 @@
 // 在App.vue的script部分顶部添加import
 import axios from 'axios';
 import { runLogic, simulateConcurrentComponents, eventLogicA } from './utils';
+import { testRealScenario, testComplexScenario as testComplexScenarioReal, testPerformanceScenario } from './real-scenario-test.js';
+import { testCrossIframeChain, testSimpleCrossIframe, cleanupTestIframe } from './cross-iframe-test.js';
 export default {
   data() {
     return {
@@ -167,6 +175,157 @@ export default {
         this.traceData = JSON.stringify(response.data, null, 2);
       } catch (error) {
         console.error('获取Trace数据失败:', error);
+      }
+    },
+
+    // 真实场景测试方法
+    async testRealScenario() {
+      this.results = null;
+      try {
+        console.log('--- 开始真实场景测试（页面编辑器模拟） ---');
+        const result = await testRealScenario();
+
+        this.results = [{
+          component: '页面编辑器真实场景',
+          success: result.success,
+          result: result.success ? result.results : null,
+          error: result.success ? null : result.error
+        }];
+
+        console.log('真实场景测试完成:', result);
+      } catch (error) {
+        this.results = [{
+          component: '页面编辑器真实场景',
+          success: false,
+          error: error.message
+        }];
+        console.error('真实场景测试失败:', error);
+      }
+    },
+
+    // 复杂嵌套调用测试
+    async testComplexScenarioReal() {
+      this.results = null;
+      try {
+        console.log('--- 开始复杂嵌套调用测试 ---');
+        const result = await testComplexScenarioReal();
+
+        this.results = [{
+          component: '复杂嵌套调用',
+          success: result.success,
+          result: result.success ? result.result : null,
+          error: result.success ? null : result.error
+        }];
+
+        console.log('复杂嵌套调用测试完成:', result);
+      } catch (error) {
+        this.results = [{
+          component: '复杂嵌套调用',
+          success: false,
+          error: error.message
+        }];
+        console.error('复杂嵌套调用测试失败:', error);
+      }
+    },
+
+    // 性能测试
+    async testPerformanceScenario() {
+      this.results = null;
+      try {
+        console.log('--- 开始性能测试（并发调用） ---');
+        const result = await testPerformanceScenario();
+
+        this.results = [{
+          component: '性能测试',
+          success: result.success,
+          result: result.success ? {
+            duration: `${result.duration}ms`,
+            concurrency: result.concurrency,
+            avgTime: `${(result.duration / result.concurrency).toFixed(2)}ms/call`
+          } : null,
+          error: result.success ? null : result.error
+        }];
+
+        console.log('性能测试完成:', result);
+      } catch (error) {
+        this.results = [{
+          component: '性能测试',
+          success: false,
+          error: error.message
+        }];
+        console.error('性能测试失败:', error);
+      }
+    },
+
+    // 跨iframe调用链测试
+    async testCrossIframeChain() {
+      this.results = null;
+      try {
+        console.log('--- 开始跨iframe调用链测试 ---');
+        const result = await testCrossIframeChain();
+
+        this.results = [{
+          component: '跨iframe调用链',
+          success: result.success,
+          result: result.success ? {
+            traceId: result.result?.traceId?.substr(0, 8) + '...',
+            totalSteps: result.result?.totalSteps,
+            message: result.message
+          } : null,
+          error: result.success ? null : result.error
+        }];
+
+        console.log('跨iframe调用链测试完成:', result);
+      } catch (error) {
+        this.results = [{
+          component: '跨iframe调用链',
+          success: false,
+          error: error.message
+        }];
+        console.error('跨iframe调用链测试失败:', error);
+      }
+    },
+
+    // 简单跨iframe通信测试
+    async testSimpleCrossIframe() {
+      this.results = null;
+      try {
+        console.log('--- 开始简单跨iframe通信测试 ---');
+        const result = await testSimpleCrossIframe();
+
+        this.results = [{
+          component: '简单跨iframe通信',
+          success: result.success,
+          result: result.success ? { message: result.message } : null,
+          error: result.success ? null : result.error
+        }];
+
+        console.log('简单跨iframe通信测试完成:', result);
+      } catch (error) {
+        this.results = [{
+          component: '简单跨iframe通信',
+          success: false,
+          error: error.message
+        }];
+        console.error('简单跨iframe通信测试失败:', error);
+      }
+    },
+
+    // 清理测试iframe
+    cleanupIframe() {
+      try {
+        cleanupTestIframe();
+        this.results = [{
+          component: '清理iframe',
+          success: true,
+          result: { message: 'iframe已清理' }
+        }];
+      } catch (error) {
+        this.results = [{
+          component: '清理iframe',
+          success: false,
+          error: error.message
+        }];
       }
     }
   }

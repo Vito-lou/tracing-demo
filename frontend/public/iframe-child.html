@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Iframe子页面</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        padding: 20px;
+        background: #f0f8ff;
+        border: 2px solid #007bff;
+        border-radius: 8px;
+      }
+
+      .iframe-header {
+        background: #007bff;
+        color: white;
+        padding: 10px;
+        margin: -20px -20px 20px -20px;
+        border-radius: 6px 6px 0 0;
+      }
+
+      button {
+        background: #28a745;
+        color: white;
+        border: none;
+        padding: 10px 20px;
+        border-radius: 4px;
+        cursor: pointer;
+        margin: 5px;
+      }
+
+      button:hover {
+        background: #218838;
+      }
+
+      .log {
+        background: #f8f9fa;
+        border: 1px solid #dee2e6;
+        border-radius: 4px;
+        padding: 10px;
+        margin-top: 20px;
+        max-height: 200px;
+        overflow-y: auto;
+        font-family: monospace;
+        font-size: 12px;
+      }
+
+      .log-entry {
+        margin: 2px 0;
+        padding: 2px 5px;
+        border-radius: 2px;
+      }
+
+      .log-info {
+        background: #d1ecf1;
+      }
+      .log-success {
+        background: #d4edda;
+      }
+      .log-error {
+        background: #f8d7da;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="iframe-header">
+      <h3>🖼️ Iframe子页面 - 独立上下文</h3>
+    </div>
+
+    <p>这是一个独立的iframe页面，有自己的JavaScript上下文。</p>
+
+    <div>
+      <button onclick="executeEventB()">执行事件逻辑B（iframe内）</button>
+      <button onclick="callParentEventA()">调用父页面事件A</button>
+      <button onclick="testCrossIframeChain()">测试跨iframe调用链</button>
+      <button onclick="clearLog()">清空日志</button>
+    </div>
+
+    <div class="log" id="iframeLog">
+      <div class="log-entry log-info">iframe页面已加载，等待操作...</div>
+    </div>
+
+    <script>
+      // 简化版的追踪实现，避免模块导入问题
+      class SimpleTracer {
+        constructor() {
+          this.spans = new Map();
+        }
+
+        startSpan(name, options = {}) {
+          const span = {
+            spanId: this.generateId(),
+            traceId: options.parentTraceId || this.generateId(),
+            parentSpanId: options.parentSpanId || null,
+            name: name,
+            startTime: Date.now(),
+            attributes: { ...options },
+          };
+
+          // 移除内部属性，避免污染attributes
+          if (span.attributes.parentTraceId)
+            delete span.attributes.parentTraceId;
+          if (span.attributes.parentSpanId) delete span.attributes.parentSpanId;
+
+          this.spans.set(span.spanId, span);
+          console.log(`[iframe追踪] 创建span: ${name}`, span);
+
+          return span;
+        }
+
+        endSpan(span) {
+          span.endTime = Date.now();
+          span.duration = span.endTime - span.startTime;
+
+          console.log(
+            `[iframe追踪] 结束span: ${span.name}, 耗时: ${span.duration}ms`
+          );
+
+          // 上报到收集器
+          this.reportSpan(span);
+        }
+
+        async withSpan(span, callback) {
+          try {
+            const result = await callback();
+            return result;
+          } catch (error) {
+            span.attributes.error = error.message;
+            throw error;
+          }
+        }
+
+        async reportSpan(span) {
+          try {
+            await fetch("http://localhost:3001/collect", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify(span),
+            });
+          } catch (error) {
+            console.error("[iframe追踪] 上报失败:", error);
+          }
+        }
+
+        generateId() {
+          return Math.random().toString(36).substr(2, 9);
+        }
+      }
+
+      // 创建追踪器实例
+      const tracer = new SimpleTracer();
+
+      // iframe中的业务逻辑
+      async function eventLogicB_iframe(data) {
+        log("info", "[iframe] 事件逻辑B开始执行");
+        log("info", `[iframe] 接收到数据: ${JSON.stringify(data)}`);
+
+        // 模拟业务处理
+        await new Promise((resolve) => setTimeout(resolve, 100));
+
+        const result = {
+          source: "iframe",
+          processed: true,
+          data: data,
+          timestamp: new Date().toISOString(),
+        };
+
+        log("success", "[iframe] 事件逻辑B执行完成");
+        return result;
+      }
+
+      async function serviceLogicC_iframe(data, currentSpan) {
+        log("info", "[iframe] 服务逻辑C开始执行");
+
+        try {
+          // 准备追踪头
+          const headers = {
+            "Content-Type": "application/json",
+          };
+
+          // 如果有当前span，添加traceparent头
+          // 注意：这里使用fetch而不是axios，因为iframe是独立页面
+          // 父页面的axios拦截器不会影响iframe中的请求
+          // 所以需要手动添加traceparent头来传递追踪上下文
+          if (currentSpan) {
+            headers[
+              "traceparent"
+            ] = `00-${currentSpan.traceId}-${currentSpan.spanId}-01`;
+            log(
+              "info",
+              `[iframe] 手动添加traceparent头: ${headers["traceparent"]}`
+            );
+          } else {
+            log("error", "[iframe] 警告：没有当前span，无法传递追踪上下文");
+          }
+
+          // 调用后端服务
+          const response = await fetch("http://localhost:3000/api/service-a", {
+            method: "POST",
+            headers: headers,
+            body: JSON.stringify({
+              source: "iframe",
+              data: "来自iframe的服务调用",
+              originalData: data,
+            }),
+          });
+
+          const result = await response.json();
+          log("success", "[iframe] 服务逻辑C调用后端成功");
+          return result;
+        } catch (error) {
+          log("error", `[iframe] 服务逻辑C调用失败: ${error.message}`);
+          return { error: error.message, source: "iframe" };
+        }
+      }
+
+      // 跨iframe通信处理
+      window.addEventListener("message", async (event) => {
+        // 验证来源
+        if (event.origin !== window.location.origin) {
+          log("error", `[iframe] 拒绝来自 ${event.origin} 的消息`);
+          return;
+        }
+
+        const { type, data, traceContext, requestId } = event.data;
+
+        log("info", `🔔 [iframe] 收到父页面消息: ${type}`);
+        log("info", `📨 [iframe] RequestID: ${requestId}`);
+
+        if (type === "EXECUTE_EVENT_B") {
+          try {
+            let span = null;
+            let result = null;
+
+            // 尝试恢复追踪上下文
+            if (traceContext) {
+              log("success", `🔗 [iframe] 成功恢复追踪上下文!`);
+              log("info", `   TraceID: ${traceContext.traceId}`);
+              log("info", `   ParentSpanID: ${traceContext.spanId}`);
+
+              // 创建子span，继承父页面的上下文
+              span = tracer.startSpan("🖼️ iframe_eventLogicB", {
+                parentTraceId: traceContext.traceId,
+                parentSpanId: traceContext.spanId,
+              });
+
+              log("success", `✨ [iframe] 创建子Span: ${span.spanId}`);
+
+              result = await tracer.withSpan(span, async () => {
+                const businessResult = await eventLogicB_iframe(data);
+
+                // 继续调用服务逻辑C
+                log("info", "🚀 [iframe] 开始调用服务逻辑C");
+                const serviceSpan = tracer.startSpan(
+                  "🔧 iframe_serviceLogicC",
+                  {
+                    parentTraceId: span.traceId,
+                    parentSpanId: span.spanId,
+                  }
+                );
+
+                log("info", `   ServiceSpanID: ${serviceSpan.spanId}`);
+
+                const serviceResult = await tracer.withSpan(
+                  serviceSpan,
+                  async () => {
+                    return await serviceLogicC_iframe(
+                      businessResult,
+                      serviceSpan
+                    );
+                  }
+                );
+
+                tracer.endSpan(serviceSpan);
+                log("success", "✅ [iframe] 服务逻辑C执行完成");
+
+                return { businessResult, serviceResult };
+              });
+
+              tracer.endSpan(span);
+            } else {
+              log("info", "[iframe] 没有追踪上下文，独立执行");
+              const businessResult = await eventLogicB_iframe(data);
+              const serviceResult = await serviceLogicC_iframe(businessResult);
+              result = { businessResult, serviceResult };
+            }
+
+            // 将结果发送回父页面
+            event.source.postMessage(
+              {
+                type: "EVENT_B_RESULT",
+                data: result,
+                requestId: requestId,
+                traceContext: span
+                  ? {
+                      traceId: span.traceId,
+                      spanId: span.spanId,
+                    }
+                  : null,
+              },
+              event.origin
+            );
+
+            log("success", "[iframe] 已发送结果回父页面");
+          } catch (error) {
+            log("error", `[iframe] 执行失败: ${error.message}`);
+            event.source.postMessage(
+              {
+                type: "EVENT_B_ERROR",
+                error: error.message,
+                requestId: requestId,
+              },
+              event.origin
+            );
+          }
+        }
+      });
+
+      // 全局函数，供按钮调用
+      window.executeEventB = async function () {
+        log("info", "[iframe] 直接执行事件逻辑B");
+        try {
+          const result = await eventLogicB_iframe({
+            trigger: "direct",
+            source: "iframe",
+          });
+          log("success", `[iframe] 执行结果: ${JSON.stringify(result)}`);
+        } catch (error) {
+          log("error", `[iframe] 执行失败: ${error.message}`);
+        }
+      };
+
+      window.callParentEventA = function () {
+        log("info", "[iframe] 调用父页面事件A");
+        window.parent.postMessage(
+          {
+            type: "CALL_EVENT_A",
+            data: { trigger: "from_iframe", timestamp: Date.now() },
+          },
+          window.location.origin
+        );
+      };
+
+      window.testCrossIframeChain = function () {
+        log("info", "[iframe] 测试跨iframe调用链");
+        window.parent.postMessage(
+          {
+            type: "TEST_CROSS_IFRAME_CHAIN",
+            data: { test: "cross_iframe_chain" },
+          },
+          window.location.origin
+        );
+      };
+
+      window.clearLog = function () {
+        document.getElementById("iframeLog").innerHTML =
+          '<div class="log-entry log-info">日志已清空</div>';
+      };
+
+      function log(level, message) {
+        const logContainer = document.getElementById("iframeLog");
+        const entry = document.createElement("div");
+        entry.className = `log-entry log-${level}`;
+        entry.textContent = `${new Date().toLocaleTimeString()} - ${message}`;
+
+        logContainer.appendChild(entry);
+        logContainer.scrollTop = logContainer.scrollHeight;
+      }
+
+      // 通知父页面iframe已加载
+      window.addEventListener("load", () => {
+        log("success", "[iframe] 页面加载完成");
+        window.parent.postMessage(
+          {
+            type: "IFRAME_LOADED",
+          },
+          window.location.origin
+        );
+
+        log("success", "[iframe] 追踪系统已初始化");
+      });
+    </script>
+  </body>
+</html>

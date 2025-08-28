@@ -14,7 +14,23 @@ class FrontendTracer {
         const parentContext = asyncLocalStorage.getStore();
         let span;
 
-        if (parentContext) {
+        // 检查是否手动传递了父trace信息（用于跨iframe场景）
+        if (attributes.parentTraceId && attributes.parentSpanId) {
+            // 手动指定父trace信息，用于跨iframe调用
+            span = {
+                spanId: Math.random().toString(36).substr(2, 9),
+                traceId: attributes.parentTraceId,  // 使用传入的traceId
+                parentSpanId: attributes.parentSpanId,  // 使用传入的parentSpanId
+                name,
+                startTime: Date.now(),
+                attributes: { ...attributes }
+            };
+
+            // 移除这些内部属性，避免污染attributes
+            delete span.attributes.parentTraceId;
+            delete span.attributes.parentSpanId;
+
+        } else if (parentContext) {
             // 有父上下文，创建子Span
             span = {
                 spanId: Math.random().toString(36).substr(2, 9),
@@ -63,6 +79,11 @@ class FrontendTracer {
     instrumentAxios() {
         // 请求拦截器
         this.originalAxios.interceptors.request.use((config) => {
+            // 跳过追踪数据上报请求
+            if (config.url && config.url.includes('/collect')) {
+                return config;
+            }
+
             const currentContext = asyncLocalStorage.getStore();
 
             console.log('[Axios拦截器] 当前上下文:', currentContext);
@@ -73,7 +94,7 @@ class FrontendTracer {
                 config.headers['traceparent'] = `00-${currentContext.traceId}-${currentContext.spanId}-01`;
                 console.log('[Axios拦截器] 设置traceparent:', config.headers['traceparent']);
             } else {
-                console.log('[Axios拦截器] 警告：没有找到当前上下文！');
+                console.log('[Axios拦截器] 警告：没有找到当前上下文！URL:', config.url);
             }
 
             return config;

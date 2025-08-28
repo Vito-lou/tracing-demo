@@ -278,7 +278,18 @@
                 tracer.endSpan(serviceSpan);
                 log("success", "✅ [iframe] 服务逻辑C执行完成");
 
-                return { businessResult, serviceResult };
+                // 新增：调用父页面方法E
+                log("info", "🔄 [iframe] 开始调用父页面方法E");
+                const parentMethodResult = await callParentMethodE(
+                  serviceResult,
+                  {
+                    traceId: span.traceId,
+                    spanId: span.spanId,
+                  }
+                );
+                log("success", "✅ [iframe] 父页面方法E调用完成");
+
+                return { businessResult, serviceResult, parentMethodResult };
               });
 
               tracer.endSpan(span);
@@ -360,6 +371,66 @@
         document.getElementById("iframeLog").innerHTML =
           '<div class="log-entry log-info">日志已清空</div>';
       };
+
+      // 新增：调用父页面方法E的函数
+      async function callParentMethodE(data, traceContext) {
+        log("info", "[iframe] 准备调用父页面方法E");
+        log(
+          "info",
+          `[iframe] 传递追踪上下文: traceId=${traceContext?.traceId}`
+        );
+
+        return new Promise((resolve, reject) => {
+          const requestId = Date.now() + Math.random();
+
+          // 监听父页面的响应
+          const messageHandler = (event) => {
+            if (event.origin !== window.location.origin) return;
+
+            const {
+              type,
+              data: responseData,
+              requestId: responseRequestId,
+            } = event.data;
+
+            if (responseRequestId === requestId) {
+              window.removeEventListener("message", messageHandler);
+
+              if (type === "PARENT_METHOD_E_RESULT") {
+                log("success", "[iframe] 收到父页面方法E的成功响应");
+                resolve(responseData);
+              } else if (type === "PARENT_METHOD_E_ERROR") {
+                log("error", `[iframe] 父页面方法E执行失败: ${responseData}`);
+                reject(new Error(responseData));
+              }
+            }
+          };
+
+          window.addEventListener("message", messageHandler);
+
+          // 发送消息到父页面
+          window.parent.postMessage(
+            {
+              type: "CALL_PARENT_METHOD_E",
+              data: data,
+              traceContext: traceContext,
+              requestId: requestId,
+            },
+            window.location.origin
+          );
+
+          log(
+            "info",
+            `[iframe] 已发送调用父页面方法E的消息, requestId: ${requestId}`
+          );
+
+          // 设置超时
+          setTimeout(() => {
+            window.removeEventListener("message", messageHandler);
+            reject(new Error("调用父页面方法E超时"));
+          }, 10000);
+        });
+      }
 
       function log(level, message) {
         const logContainer = document.getElementById("iframeLog");

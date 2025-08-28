@@ -42,6 +42,28 @@ function serviceLogicD_parent(data) {
     });
 }
 
+// 新增：可被iframe调用的父页面方法
+function parentMethodE(data, traceContext) {
+    console.log('🔄 [父页面] 方法E被iframe调用', data);
+    console.log('🔗 [父页面] 接收到的追踪上下文:', traceContext);
+
+    return new Promise(resolve => {
+        setTimeout(() => {
+            const result = {
+                source: 'parent_method_e',
+                processed: true,
+                data: data,
+                message: '父页面方法E处理完成',
+                timestamp: new Date().toISOString(),
+                calledBy: 'iframe'
+            };
+
+            console.log('✅ [父页面] 方法E执行完成');
+            resolve(result);
+        }, 80);
+    });
+}
+
 // 包装业务函数
 const tracedEventLogicA = smartWrap(eventLogicA_parent, 'eventLogicA_parent');
 // tracedServiceLogicD 不再使用，改为手动创建span来确保上下文传递
@@ -83,8 +105,14 @@ class CrossIframeCommunicator {
                     this.handleTestCrossIframeChain(data);
                     break;
 
+                case 'CALL_PARENT_METHOD_E':
+                    this.handleCallParentMethodE(data, traceContext, event.source, requestId);
+                    break;
+
                 case 'EVENT_B_RESULT':
                 case 'EVENT_B_ERROR':
+                case 'PARENT_METHOD_E_RESULT':
+                case 'PARENT_METHOD_E_ERROR':
                     this.handleAsyncResponse(type, data, requestId);
                     break;
             }
@@ -110,6 +138,65 @@ class CrossIframeCommunicator {
             await this.executeCrossIframeChain(data);
         } catch (error) {
             console.error('[父页面] 跨iframe调用链测试失败:', error);
+        }
+    }
+
+    async handleCallParentMethodE(data, traceContext, source, requestId) {
+        console.log('🔄 [父页面] 处理iframe调用父页面方法E请求');
+        console.log('📨 [父页面] RequestID:', requestId);
+
+        try {
+            let result;
+
+            if (traceContext) {
+                console.log('🔗 [父页面] 在追踪上下文中执行方法E');
+                console.log(`   TraceID: ${traceContext.traceId}`);
+                console.log(`   ParentSpanID: ${traceContext.spanId}`);
+
+                // 创建span来追踪父页面方法E的执行
+                const methodESpan = tracer.startSpan('🔄 parent_methodE_called_by_iframe', {
+                    parentTraceId: traceContext.traceId,
+                    parentSpanId: traceContext.spanId,
+                    calledBy: 'iframe'
+                });
+
+                result = await tracer.withSpan(methodESpan, async () => {
+                    return await parentMethodE(data, traceContext);
+                });
+
+                tracer.endSpan(methodESpan);
+
+                // 发送结果回iframe，包含追踪上下文
+                source.postMessage({
+                    type: 'PARENT_METHOD_E_RESULT',
+                    data: result,
+                    requestId: requestId,
+                    traceContext: {
+                        traceId: methodESpan.traceId,
+                        spanId: methodESpan.spanId
+                    }
+                }, window.location.origin);
+
+            } else {
+                console.log('⚠️ [父页面] 没有追踪上下文，独立执行方法E');
+                result = await parentMethodE(data, null);
+
+                source.postMessage({
+                    type: 'PARENT_METHOD_E_RESULT',
+                    data: result,
+                    requestId: requestId
+                }, window.location.origin);
+            }
+
+            console.log('✅ [父页面] 方法E执行完成，已发送结果回iframe');
+
+        } catch (error) {
+            console.error('❌ [父页面] 方法E执行失败:', error);
+            source.postMessage({
+                type: 'PARENT_METHOD_E_ERROR',
+                error: error.message,
+                requestId: requestId
+            }, window.location.origin);
         }
     }
 
@@ -149,7 +236,7 @@ class CrossIframeCommunicator {
         }, window.location.origin);
 
         // 如果需要等待响应
-        if (type === 'EXECUTE_EVENT_B') {
+        if (type === 'EXECUTE_EVENT_B' || type === 'CALL_PARENT_METHOD_E') {
             return new Promise((resolve, reject) => {
                 this.pendingRequests.set(requestId, { resolve, reject });
 

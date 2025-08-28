@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>分布式追踪调试面板</title>
+    <style>
+      body {
+        font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+        margin: 0;
+        padding: 20px;
+        background-color: #f5f5f5;
+      }
+
+      .container {
+        max-width: 1200px;
+        margin: 0 auto;
+        background: white;
+        border-radius: 8px;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        padding: 20px;
+      }
+
+      h1 {
+        color: #333;
+        text-align: center;
+        margin-bottom: 30px;
+      }
+
+      .controls {
+        margin-bottom: 20px;
+        text-align: center;
+      }
+
+      button {
+        background: #007bff;
+        color: white;
+        border: none;
+        padding: 10px 20px;
+        border-radius: 4px;
+        cursor: pointer;
+        margin: 0 10px;
+        font-size: 14px;
+      }
+
+      button:hover {
+        background: #0056b3;
+      }
+
+      .trace-tree {
+        margin-top: 20px;
+      }
+
+      .trace-item {
+        margin: 5px 0;
+        padding: 10px;
+        border-left: 3px solid #007bff;
+        background: #f8f9fa;
+        border-radius: 4px;
+        position: relative;
+      }
+
+      .trace-item.level-0 {
+        margin-left: 0;
+        border-color: #28a745;
+      }
+      .trace-item.level-1 {
+        margin-left: 30px;
+        border-color: #007bff;
+      }
+      .trace-item.level-2 {
+        margin-left: 60px;
+        border-color: #ffc107;
+      }
+      .trace-item.level-3 {
+        margin-left: 90px;
+        border-color: #dc3545;
+      }
+      .trace-item.level-4 {
+        margin-left: 120px;
+        border-color: #6f42c1;
+      }
+
+      .span-name {
+        font-weight: bold;
+        color: #333;
+        font-size: 16px;
+      }
+
+      .span-details {
+        font-size: 12px;
+        color: #666;
+        margin-top: 5px;
+      }
+
+      .span-id {
+        font-family: monospace;
+        background: #e9ecef;
+        padding: 2px 4px;
+        border-radius: 3px;
+        margin: 0 5px;
+      }
+
+      .duration {
+        color: #28a745;
+        font-weight: bold;
+      }
+
+      .error {
+        color: #dc3545;
+        font-weight: bold;
+      }
+
+      .no-data {
+        text-align: center;
+        color: #666;
+        font-style: italic;
+        padding: 40px;
+      }
+
+      .trace-summary {
+        background: #e7f3ff;
+        padding: 15px;
+        border-radius: 4px;
+        margin-bottom: 20px;
+      }
+
+      .summary-item {
+        display: inline-block;
+        margin-right: 20px;
+      }
+
+      .refresh-status {
+        text-align: center;
+        margin: 10px 0;
+        font-size: 14px;
+        color: #666;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>🔍 分布式追踪调试面板</h1>
+
+      <div class="controls">
+        <button onclick="refreshTraces()">🔄 刷新数据</button>
+        <button onclick="clearTraces()">🗑️ 清空数据</button>
+        <button onclick="toggleAutoRefresh()">
+          ⏱️ 自动刷新: <span id="autoRefreshStatus">关闭</span>
+        </button>
+      </div>
+
+      <div class="refresh-status" id="refreshStatus">
+        点击刷新按钮获取最新数据
+      </div>
+
+      <div id="tracesContainer">
+        <div class="no-data">暂无追踪数据，请先运行测试用例</div>
+      </div>
+    </div>
+
+    <script>
+      let autoRefreshInterval = null;
+      let isAutoRefresh = false;
+
+      // 刷新追踪数据
+      async function refreshTraces() {
+        const status = document.getElementById("refreshStatus");
+        status.textContent = "正在获取数据...";
+
+        try {
+          const response = await fetch("http://localhost:3001/traces");
+          const traces = await response.json();
+
+          status.textContent = `最后更新: ${new Date().toLocaleTimeString()}`;
+          renderTraces(traces);
+        } catch (error) {
+          console.error("获取追踪数据失败:", error);
+          status.textContent = "获取数据失败，请确保收集器服务正在运行";
+        }
+      }
+
+      // 清空追踪数据
+      async function clearTraces() {
+        try {
+          await fetch("http://localhost:3001/clear", { method: "POST" });
+          document.getElementById("tracesContainer").innerHTML =
+            '<div class="no-data">数据已清空</div>';
+          document.getElementById("refreshStatus").textContent = "数据已清空";
+        } catch (error) {
+          console.error("清空数据失败:", error);
+        }
+      }
+
+      // 切换自动刷新
+      function toggleAutoRefresh() {
+        const statusSpan = document.getElementById("autoRefreshStatus");
+
+        if (isAutoRefresh) {
+          clearInterval(autoRefreshInterval);
+          isAutoRefresh = false;
+          statusSpan.textContent = "关闭";
+        } else {
+          autoRefreshInterval = setInterval(refreshTraces, 2000);
+          isAutoRefresh = true;
+          statusSpan.textContent = "开启";
+          refreshTraces(); // 立即刷新一次
+        }
+      }
+
+      // 渲染追踪数据
+      function renderTraces(traces) {
+        const container = document.getElementById("tracesContainer");
+
+        if (!traces || traces.length === 0) {
+          container.innerHTML = '<div class="no-data">暂无追踪数据</div>';
+          return;
+        }
+
+        let html = "";
+
+        // traces 格式是 [[traceId, spans], [traceId, spans], ...]
+        traces.forEach(([traceId, spans]) => {
+          const traceTree = buildTraceTree(spans);
+
+          html += `
+                    <div class="trace-summary">
+                        <strong>Trace ID:</strong> <span class="span-id">${traceId}</span>
+                        <div class="summary-item"><strong>总Span数:</strong> ${
+                          spans.length
+                        }</div>
+                        <div class="summary-item"><strong>总耗时:</strong> <span class="duration">${calculateTotalDuration(
+                          spans
+                        )}ms</span></div>
+                        <div class="summary-item"><strong>开始时间:</strong> ${new Date(
+                          Math.min(...spans.map((s) => s.startTime))
+                        ).toLocaleTimeString()}</div>
+                    </div>
+                    <div class="trace-tree">
+                        ${renderTraceTree(traceTree, 0)}
+                    </div>
+                `;
+        });
+
+        container.innerHTML = html;
+      }
+
+      // 构建追踪树
+      function buildTraceTree(spans) {
+        const spanMap = {};
+        const rootSpans = [];
+
+        // 创建span映射
+        spans.forEach((span) => {
+          spanMap[span.spanId] = { ...span, children: [] };
+        });
+
+        // 构建父子关系
+        spans.forEach((span) => {
+          if (span.parentSpanId && spanMap[span.parentSpanId]) {
+            spanMap[span.parentSpanId].children.push(spanMap[span.spanId]);
+          } else {
+            rootSpans.push(spanMap[span.spanId]);
+          }
+        });
+
+        return rootSpans;
+      }
+
+      // 渲染追踪树
+      function renderTraceTree(nodes, level) {
+        let html = "";
+
+        nodes.forEach((node) => {
+          const duration =
+            node.duration || (node.endTime ? node.endTime - node.startTime : 0);
+          const hasError = node.attributes && node.attributes.error;
+
+          html += `
+                    <div class="trace-item level-${level}">
+                        <div class="span-name">${node.name}</div>
+                        <div class="span-details">
+                            <span class="span-id">ID: ${node.spanId}</span>
+                            ${
+                              node.parentSpanId
+                                ? `<span class="span-id">Parent: ${node.parentSpanId}</span>`
+                                : ""
+                            }
+                            <span class="duration">${duration}ms</span>
+                            ${
+                              hasError
+                                ? `<span class="error">❌ ${node.attributes.error}</span>`
+                                : ""
+                            }
+                        </div>
+                        ${
+                          node.attributes
+                            ? renderAttributes(node.attributes)
+                            : ""
+                        }
+                    </div>
+                `;
+
+          if (node.children && node.children.length > 0) {
+            html += renderTraceTree(node.children, level + 1);
+          }
+        });
+
+        return html;
+      }
+
+      // 渲染属性
+      function renderAttributes(attributes) {
+        const filteredAttrs = Object.entries(attributes)
+          .filter(([key, value]) => key !== "error" && value !== undefined)
+          .map(([key, value]) => `${key}: ${value}`)
+          .join(", ");
+
+        return filteredAttrs
+          ? `<div class="span-details" style="font-style: italic;">📋 ${filteredAttrs}</div>`
+          : "";
+      }
+
+      // 计算总耗时
+      function calculateTotalDuration(spans) {
+        const rootSpan = spans.find((s) => !s.parentSpanId);
+        if (rootSpan && rootSpan.duration) {
+          return rootSpan.duration;
+        }
+
+        const minStart = Math.min(...spans.map((s) => s.startTime));
+        const maxEnd = Math.max(...spans.map((s) => s.endTime || s.startTime));
+        return maxEnd - minStart;
+      }
+
+      // 页面加载时自动刷新一次
+      window.addEventListener("load", refreshTraces);
+    </script>
+  </body>
+</html>

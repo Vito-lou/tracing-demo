@@ -185,22 +185,31 @@ traces = {
 
 ## 🚀 快速开始
 
-### 1. 安装依赖
+### 方式一：一键启动（推荐）
 
 ```bash
-# 安装前端依赖
-cd frontend && npm install
+# 1. 安装根目录依赖和所有子项目依赖
+npm run install-all
 
-# 安装后端依赖
-cd ../backend && npm install
-
-# 安装收集器依赖
-cd ../collector && npm install
+# 2. 一键启动所有服务
+npm run dev
 ```
 
-### 2. 启动服务
+这将同时启动：
+
+- 📊 **数据收集器** (http://localhost:3001)
+- 🚀 **后端服务** (http://localhost:3000)
+- 🎯 **前端应用** (http://localhost:5173)
+
+### 方式二：分别启动
 
 ```bash
+# 1. 分别安装依赖
+cd frontend && npm install
+cd ../backend && npm install
+cd ../collector && npm install
+
+# 2. 分别启动服务（需要3个终端）
 # 终端1：启动数据收集器
 cd collector && node simple-collector.js
 
@@ -209,6 +218,16 @@ cd backend && npm start
 
 # 终端3：启动前端服务
 cd frontend && npm run dev
+```
+
+### 其他命令
+
+```bash
+# 清理所有node_modules
+npm run clean
+
+# 重新安装所有依赖
+npm run clean && npm run install-all
 ```
 
 ### 3. 运行测试

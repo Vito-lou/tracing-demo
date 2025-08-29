@@ -1,0 +1,30 @@
+{
+  "name": "tracing-demo",
+  "version": "1.0.0",
+  "description": "分布式追踪演示项目",
+  "scripts": {
+    "dev": "concurrently \"npm run collector\" \"npm run backend\" \"npm run frontend\"",
+    "collector": "cd collector && node simple-collector.js",
+    "backend": "cd backend && npm start",
+    "frontend": "cd frontend && npm run dev",
+    "install-all": "npm install && cd collector && npm install && cd ../backend && npm install && cd ../frontend && npm install",
+    "clean": "rm -rf node_modules collector/node_modules backend/node_modules frontend/node_modules",
+    "test": "echo \"运行测试...\" && exit 0"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "keywords": [
+    "tracing",
+    "distributed-tracing",
+    "opentelemetry",
+    "demo",
+    "nodejs",
+    "vue"
+  ],
+  "author": "Your Name",
+  "license": "MIT",
+  "engines": {
+    "node": ">=16.0.0"
+  }
+}
